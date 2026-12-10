@@ -1,6 +1,7 @@
 """Test startup and shutdown, the listener's reconnection, cache hydration and liveness."""
 
 import asyncio
+import logging
 import time
 from contextlib import asynccontextmanager, nullcontext
 
@@ -127,6 +128,43 @@ async def test_listener_retries_after_failed_connect(
 
         await wait_for(lambda: pg_manager.is_pg_listener_healthy)
         assert attempts == 3
+
+
+@pytest.mark.asyncio
+async def test_listener_reports_error_only_after_consecutive_failures(
+    make_mock_app, mock_test_db_manager, caplog
+):
+    """Failed connects are warnings until listener_error_after_failures of them in a
+    row; a brief outage, such as a database restart, isn't reported as an error."""
+    attempts = 0
+    failures_before_success = 4
+
+    async def flaky_connect():
+        nonlocal attempts
+        attempts += 1
+        if attempts <= failures_before_success:
+            raise OSError("connection refused")
+        return MockListenerConnection(mock_test_db_manager)
+
+    app = make_mock_app(
+        connect_listener=flaky_connect, listener_error_after_failures=3
+    )
+    with caplog.at_level(logging.WARNING, logger="windburglr.notifications"):
+        async with LifespanManager(app):
+            pg_manager = app.state.pg_manager
+            await wait_for(lambda: pg_manager.is_pg_listener_healthy)
+            assert pg_manager.consecutive_failures == 0
+
+    failures = [
+        r for r in caplog.records
+        if r.name == "windburglr.notifications" and "connection refused" in r.getMessage()
+    ]
+    assert [r.levelno for r in failures] == [
+        logging.WARNING,
+        logging.WARNING,
+        logging.ERROR,  # the third failure in a row
+        logging.WARNING,
+    ]
 
 
 @pytest.mark.asyncio

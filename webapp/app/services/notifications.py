@@ -25,6 +25,10 @@ class PostgresNotificationManager:
     `start()` makes one bounded connection attempt, then a supervisor task keeps the
     connection alive: it reconnects with exponential backoff whenever the connection is
     lost or an attempt fails, and never gives up while the app is running.
+
+    Failed attempts are logged as warnings, since a database restart or failover
+    briefly refuses connections. The `error_after_failures`-th failure in a row is
+    logged as an error.
     """
 
     def __init__(
@@ -37,6 +41,7 @@ class PostgresNotificationManager:
         on_reconnect: Callable[[], Awaitable[None]] | None = None,
         initial_retry_delay: float = 1.0,
         max_retry_delay: float = 60.0,
+        error_after_failures: int = 10,
     ):
         self.cache_backend = cache_backend
         self.broadcaster = broadcaster
@@ -44,12 +49,14 @@ class PostgresNotificationManager:
         self.postgres_monitor_interval = postgres_monitor_interval
         self.initial_retry_delay = initial_retry_delay
         self.max_retry_delay = max_retry_delay
+        self.error_after_failures = error_after_failures
         self._connect_listener = connect
         # Called after a reconnection, when notifications may have been missed
         self._on_reconnect = on_reconnect
         self.pg_listener: asyncpg.Connection | None = None
         self.notification_count = 0
         self.connect_attempts = 0
+        self.consecutive_failures = 0
         self.monitor_task: asyncio.Task | None = None
         self._is_pg_listener_healthy = False
         self._has_connected = False
@@ -64,7 +71,7 @@ class PostgresNotificationManager:
         try:
             connected = await asyncio.wait_for(self._connect(), timeout=connect_timeout)
         except TimeoutError:
-            logger.error(
+            self._log_connect_failure(
                 "Postgres listener did not connect within %.0fs", connect_timeout
             )
         self.monitor_task = asyncio.create_task(
@@ -112,11 +119,12 @@ class PostgresNotificationManager:
                 connection.terminate()
             if not isinstance(e, Exception):
                 raise
-            logger.error("Failed to start Postgres listener: %s", e)
+            self._log_connect_failure("Failed to start Postgres listener: %s", e)
             self._is_pg_listener_healthy = False
             return False
 
         self.pg_listener = connection
+        self.consecutive_failures = 0
         self._connection_lost.clear()
         self._is_pg_listener_healthy = True
         logger.info("Postgres listener started, listening on %s", ", ".join(CHANNELS))
@@ -128,6 +136,19 @@ class PostgresNotificationManager:
             except Exception as e:
                 logger.error("Error in Postgres listener reconnect callback: %s", e)
         return True
+
+    def _log_connect_failure(self, message: str, *args) -> None:
+        """Log a failed connection attempt: a warning, unless it is the
+        `error_after_failures`-th in a row."""
+        self.consecutive_failures += 1
+        if self.consecutive_failures == self.error_after_failures:
+            logger.error(
+                message + " (%d consecutive failures)",
+                *args,
+                self.consecutive_failures,
+            )
+        else:
+            logger.warning(message, *args)
 
     def _on_connection_terminated(self, connection: asyncpg.Connection) -> None:
         """Wake the supervisor as soon as the listener connection closes."""

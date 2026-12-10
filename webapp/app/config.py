@@ -51,6 +51,11 @@ LIVE_REPLAY_MAX_HOURS = 24
 
 # Postgres listener monitoring configuration
 POSTGRES_MONITOR_INTERVAL = float(os.environ.get("POSTGRES_MONITOR_INTERVAL", "30.0"))
+# Failed listener connection attempts in a row before one is logged as an error rather
+# than a warning (a database restart or failover briefly refuses connections)
+POSTGRES_LISTENER_ERROR_AFTER_FAILURES = int(
+    os.environ.get("POSTGRES_LISTENER_ERROR_AFTER_FAILURES", "10")
+)
 
 
 def get_database_url(pooled: bool = False) -> str:
