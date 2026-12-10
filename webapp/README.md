@@ -89,6 +89,7 @@ Environment variables, read in `app/config.py` and `main.py`:
 | `CACHE_HYDRATION_HOURS` | `24` | Hours loaded into the cache at startup and after a resume or listener reconnect (at most `DATA_CACHE_HOURS`; `0` disables) |
 | `SCRAPER_STATUS_TIMEOUT_MINUTES` | `5` | When the watchdog considers scraper status stale |
 | `POSTGRES_MONITOR_INTERVAL` | `30` | Seconds between LISTEN connection health checks |
+| `POSTGRES_LISTENER_ERROR_AFTER_FAILURES` | `10` | Failed LISTEN connection attempts in a row before one is logged as an error (earlier ones are warnings) |
 | `GOOGLE_TAG_MANAGER_ID` | | Adds Google Tag Manager to pages when set |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` | | Error reporting; also read from `.env.sentry` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | Fraction of transactions traced (0.0-1.0), server and browser |

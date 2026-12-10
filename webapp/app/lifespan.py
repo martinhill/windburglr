@@ -51,6 +51,7 @@ class StartupOptions:
     listener_connect_timeout: float = 5.0
     listener_retry_delay: float = 1.0
     listener_max_retry_delay: float = 60.0
+    listener_error_after_failures: int = config.POSTGRES_LISTENER_ERROR_AFTER_FAILURES
     cache_hydration_hours: int = config.CACHE_HYDRATION_HOURS
 
 
@@ -111,6 +112,7 @@ def build_lifespan(
                 on_reconnect=handle_reconnect,
                 initial_retry_delay=options.listener_retry_delay,
                 max_retry_delay=options.listener_max_retry_delay,
+                error_after_failures=options.listener_error_after_failures,
             )
             stack.push_async_callback(pg_manager.stop)
 
